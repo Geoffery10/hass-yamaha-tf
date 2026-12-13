@@ -116,18 +116,21 @@ class MusicFade:
         """Step the level. Returns True if a hand took over and the fade stopped."""
         client = self.runtime.client
         delay = max(0.02, seconds / STEPS)
-        # Every value this ramp writes is remembered. Our own writes come back through
-        # the cache up to several steps late, and any of those late reads is by
-        # definition a value we wrote, so checking membership catches a hand on the
-        # fader without false-tripping on the reply lag.
-        written: set[int] = {start}
+        # Every value this ramp writes is remembered. Reply lag means the cache can be
+        # several steps behind, and the desk quantises what it echoes back, so a value
+        # counts as ours if it sits close to something this ramp wrote. Anything else
+        # came from a hand on the fader.
+        step_size = abs(end - start) / max(1, STEPS)
+        tolerance = max(150, int(step_size / 4))
+        written: list[int] = [start]
 
         for step in range(1, STEPS + 1):
             target = int(round(start + (end - start) * (step / STEPS)))
 
             current = client.get_cached(PARAM_IN_LEVEL, PC_CHANNEL, 0)
-            if current is not None and current not in written:
-                # Something other than this ramp moved the fader. Hands win.
+            if current is not None and all(
+                abs(current - value) > tolerance for value in written
+            ):
                 _LOGGER.warning(
                     "Music fade yielded: level moved to %s, which this fade did not set",
                     current,
@@ -135,7 +138,7 @@ class MusicFade:
                 return True
 
             await client.async_set(PARAM_IN_LEVEL, PC_CHANNEL, 0, target)
-            written.add(target)
+            written.append(target)
             await asyncio.sleep(delay)
 
         return False
