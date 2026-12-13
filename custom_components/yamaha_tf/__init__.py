@@ -14,11 +14,13 @@ from .const import (
     DEFAULT_PORT,
     DOMAIN,
     IN_CHANNELS,
+    PARAM_IN_COLOR,
     PARAM_IN_LEVEL,
     PARAM_IN_NAME,
     PARAM_IN_ON,
     PARAM_IN_TOMIX_LEVEL,
     PARAM_IN_TOMIX_ON,
+    PARAM_ST_COLOR,
     PARAM_ST_LEVEL,
     PARAM_ST_NAME,
     PARAM_ST_ON,
@@ -85,10 +87,12 @@ async def _prime(client: RcpClient, runtime: YamahaTFRuntime) -> None:
     """Ask the console for everything the entities display."""
     for i in range(IN_CHANNELS):
         await client.async_get(PARAM_IN_NAME, i, 0)
+        await client.async_get(PARAM_IN_COLOR, i, 0)
         await client.async_get(PARAM_IN_ON, i, 0)
         await client.async_get(PARAM_IN_LEVEL, i, 0)
     for i in range(ST_IN_CHANNELS):
         await client.async_get(PARAM_ST_NAME, i, 0)
+        await client.async_get(PARAM_ST_COLOR, i, 0)
         await client.async_get(PARAM_ST_ON, i, 0)
         await client.async_get(PARAM_ST_LEVEL, i, 0)
     # Give the replies a moment so entities are created already knowing the

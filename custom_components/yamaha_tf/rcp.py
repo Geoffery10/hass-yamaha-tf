@@ -201,7 +201,7 @@ class RcpClient:
                 _LOGGER.warning("Console rejected command: %s", line)
                 continue
             if msg.kind in ("OK", "OKm", "NOTIFY") and msg.param:
-                if msg.cmd == "get" and msg.display is not None and msg.param.endswith("/Name"):
+                if msg.cmd == "get" and msg.display is not None and msg.param.endswith(("/Name", "/Color")):
                     # Name responses, e.g. OK get MIXER:Current/InCh/Label/Name 0 0 "Lapel".
                     # These carry no numeric value, so they must be handled before the
                     # value branch below or they are dropped.
@@ -215,7 +215,7 @@ class RcpClient:
                         bucket[msg.y] = msg.value
                         changed = True
                 if msg.value is None and msg.display is not None and msg.cmd in ("get", "set") \
-                        and msg.param.endswith("/Name"):
+                        and msg.param.endswith(("/Name", "/Color")):
                     # Some firmware sends strings with the numeric slot empty.
                     key = (msg.param, msg.x if msg.x is not None else 0)
                     if self.names.get(key) != msg.display:

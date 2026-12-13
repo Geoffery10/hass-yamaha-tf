@@ -15,6 +15,8 @@ MIX_COUNT = 20
 PARAM_IN_ON = "MIXER:Current/InCh/Fader/On"
 PARAM_IN_LEVEL = "MIXER:Current/InCh/Fader/Level"
 PARAM_IN_NAME = "MIXER:Current/InCh/Label/Name"
+#: Colour assigned to the channel on the desk, returned as a name like "Blue".
+PARAM_IN_COLOR = "MIXER:Current/InCh/Label/Color"
 #: Per-bus send from an input channel: x = channel, y = mix bus.
 PARAM_IN_TOMIX_ON = "MIXER:Current/InCh/ToMix/On"
 PARAM_IN_TOMIX_LEVEL = "MIXER:Current/InCh/ToMix/Level"
@@ -22,6 +24,7 @@ PARAM_IN_TOMIX_LEVEL = "MIXER:Current/InCh/ToMix/Level"
 PARAM_ST_ON = "MIXER:Current/StInCh/Fader/On"
 PARAM_ST_LEVEL = "MIXER:Current/StInCh/Fader/Level"
 PARAM_ST_NAME = "MIXER:Current/StInCh/Label/Name"
+PARAM_ST_COLOR = "MIXER:Current/StInCh/Label/Color"
 PARAM_ST_TOMIX_ON = "MIXER:Current/StInCh/ToMix/On"
 PARAM_ST_TOMIX_LEVEL = "MIXER:Current/StInCh/ToMix/Level"
 

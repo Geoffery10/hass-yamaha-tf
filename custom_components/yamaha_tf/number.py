@@ -20,7 +20,9 @@ from .const import (
     LEVEL_STEP_DB,
     MANUFACTURER,
     MODEL,
+    PARAM_IN_COLOR,
     PARAM_IN_NAME,
+    PARAM_ST_COLOR,
     PARAM_ST_NAME,
     ST_IN_CHANNELS,
     resolve_params,
@@ -124,7 +126,13 @@ class YamahaTFChannelLevel(NumberEntity):
 
     @property
     def extra_state_attributes(self) -> dict:
-        return {"mix_target": self._runtime.mix_target, "channel": self._index + 1}
+        colour_param = PARAM_ST_COLOR if self._stereo else PARAM_IN_COLOR
+        return {
+            "mix_target": self._runtime.mix_target,
+            "channel": self._index + 1,
+            # The colour the channel carries on the desk, as a name ("Blue", "Off").
+            "channel_color": self._runtime.client.get_name(colour_param, self._index),
+        }
 
     def _param(self) -> tuple[str, int]:
         return resolve_params(self._runtime.mix_target, stereo=self._stereo, level=True)
