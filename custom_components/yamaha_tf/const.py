@@ -29,6 +29,15 @@ PARAM_ST_TOMIX_ON = "MIXER:Current/StInCh/ToMix/On"
 PARAM_ST_TOMIX_LEVEL = "MIXER:Current/StInCh/ToMix/Level"
 
 PARAM_MIX_NAME = "MIXER:Current/Mix/Label/Name"
+PARAM_MIX_ON = "MIXER:Current/Mix/Fader/On"
+PARAM_MIX_LEVEL = "MIXER:Current/Mix/Fader/Level"
+
+#: FX returns feed the mix buses too.
+PARAM_FXR_TOMIX_ON = "MIXER:Current/FxRtnCh/ToMix/On"
+PARAM_FXR_TOMIX_LEVEL = "MIXER:Current/FxRtnCh/ToMix/Level"
+
+#: The playback channel the music fade drives (CH 16 on a TF1, zero based).
+PC_CHANNEL = 15
 
 #: FX returns. Two stereo effects, four channels: Fx1L, Fx1R, Fx2L, Fx2R.
 PARAM_FXR_ON = "MIXER:Current/FxRtnCh/Fader/On"

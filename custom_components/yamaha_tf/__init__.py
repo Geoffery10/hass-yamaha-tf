@@ -41,7 +41,12 @@ from .rcp import RcpClient
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS: list[Platform] = [Platform.SWITCH, Platform.NUMBER, Platform.SELECT]
+PLATFORMS: list[Platform] = [
+    Platform.SWITCH,
+    Platform.NUMBER,
+    Platform.SELECT,
+    Platform.SENSOR,
+]
 
 CONF_MIX_TARGET = "mix_target"
 
@@ -54,6 +59,12 @@ class YamahaTFRuntime:
     #: None means the channel faders themselves. An int means "send to that Mix bus".
     mix_target: int | None = None
     target_listeners: list = field(default_factory=list)
+    #: Serialises every write path: snapshot apply, undo, and the music fade.
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    #: Five saved mixes plus their backups and the undo record.
+    snapshots: object = None
+    #: The PC channel fade.
+    music: object = None
 
     def notify_target_changed(self) -> None:
         for callback in list(self.target_listeners):
@@ -61,6 +72,114 @@ class YamahaTFRuntime:
                 callback()
             except Exception:  # noqa: BLE001
                 _LOGGER.exception("mix target listener failed")
+
+
+def async_first_runtime(hass: HomeAssistant):
+    """The single console runtime, or None before setup finished."""
+    for runtime in (hass.data.get(DOMAIN) or {}).values():
+        return runtime
+    return None
+
+
+def _register_services(hass: HomeAssistant) -> None:
+    """Register snapshot and fade services once per hass."""
+    import voluptuous as vol
+    from homeassistant.exceptions import HomeAssistantError
+
+    from .snapshot import SLOT_IDS, SnapshotError
+
+    if hass.services.has_service(DOMAIN, "snapshot_save"):
+        return
+
+    def _manager(call_data=None):
+        runtime = async_first_runtime(hass)
+        if runtime is None or runtime.snapshots is None:
+            raise HomeAssistantError("Yamaha TF is not set up")
+        return runtime
+
+    async def _save(call):
+        runtime = _manager()
+        try:
+            await runtime.snapshots.async_save(call.data["slot"])
+        except SnapshotError as err:
+            raise HomeAssistantError(str(err)) from err
+
+    async def _load(call):
+        runtime = _manager()
+        try:
+            await runtime.snapshots.async_load(call.data["slot"])
+        except SnapshotError as err:
+            raise HomeAssistantError(str(err)) from err
+
+    async def _backup_load(call):
+        runtime = _manager()
+        try:
+            await runtime.snapshots.async_backup_load(call.data["slot"])
+        except SnapshotError as err:
+            raise HomeAssistantError(str(err)) from err
+
+    async def _rename(call):
+        runtime = _manager()
+        try:
+            await runtime.snapshots.async_rename(call.data["slot"], call.data.get("label"))
+        except SnapshotError as err:
+            raise HomeAssistantError(str(err)) from err
+
+    async def _undo(call):
+        runtime = _manager()
+        try:
+            await runtime.snapshots.async_undo()
+        except SnapshotError as err:
+            raise HomeAssistantError(str(err)) from err
+
+    async def _dialog(call):
+        runtime = _manager()
+        await runtime.snapshots.async_set_dialog(call.data.get("action", "toggle"))
+
+    async def _music(call):
+        runtime = _manager()
+        if runtime.music is None:
+            raise HomeAssistantError("Music fade is not ready")
+        try:
+            await runtime.music.async_fade(call.data["direction"], call.data.get("seconds"))
+        except SnapshotError as err:
+            raise HomeAssistantError(str(err)) from err
+
+    slot_schema = vol.Schema({vol.Required("slot"): vol.In(SLOT_IDS)})
+    hass.services.async_register(DOMAIN, "snapshot_save", _save, schema=slot_schema)
+    hass.services.async_register(DOMAIN, "snapshot_load", _load, schema=slot_schema)
+    hass.services.async_register(DOMAIN, "snapshot_backup_load", _backup_load, schema=slot_schema)
+    hass.services.async_register(
+        DOMAIN,
+        "snapshot_rename",
+        _rename,
+        schema=vol.Schema(
+            {
+                vol.Required("slot"): vol.In(SLOT_IDS),
+                vol.Optional("label", default=""): vol.Any(str, None),
+            }
+        ),
+    )
+    hass.services.async_register(DOMAIN, "undo_apply", _undo, schema=vol.Schema({}))
+    hass.services.async_register(
+        DOMAIN,
+        "snapshot_dialog",
+        _dialog,
+        schema=vol.Schema(
+            {vol.Optional("action", default="toggle"): vol.In(("open", "close", "toggle"))}
+        ),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "music_fade",
+        _music,
+        schema=vol.Schema(
+            {
+                vol.Required("direction"): vol.In(("in", "out")),
+                vol.Optional("seconds"): vol.Coerce(float),
+            }
+        ),
+    )
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -84,6 +203,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     if client.connected:
         await _prime(client, runtime)
+
+    # Snapshot storage has to exist before the sensor and switch platforms ask for
+    # it. Nothing is written to the console here; this only reads the store.
+    from .music import MusicFade
+    from .snapshot import SnapshotManager
+
+    manager = SnapshotManager(hass, runtime, entry.entry_id)
+    await manager.async_initialize()
+    runtime.snapshots = manager
+    runtime.music = MusicFade(runtime, manager)
+    _register_services(hass)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # No update listener on purpose: the mix-target select persists its choice into

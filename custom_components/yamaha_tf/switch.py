@@ -19,11 +19,13 @@ from .const import (
     PARAM_FXR_COLOR,
     PARAM_FXR_ON,
     PARAM_IN_NAME,
+    PARAM_IN_ON,
     PARAM_FXR_NAME,
     PARAM_MASTER_COLOR,
     PARAM_MASTER_NAME,
     PARAM_MASTER_ON,
     PARAM_ST_NAME,
+    PC_CHANNEL,
     ST_IN_CHANNELS,
     resolve_params,
 )
@@ -52,7 +54,72 @@ async def async_setup_entry(
     add(lambda: YamahaTFMasterSwitch(runtime, entry), "Master")
     for fx in range(FX_RETURNS):
         add(lambda i=fx: YamahaTFFxSwitch(runtime, entry, i), f"FX {fx + 1}")
+    add(lambda: YamahaTFMusicSwitch(runtime, entry), "Music")
     async_add_entities(entities)
+
+
+class YamahaTFMusicSwitch(SwitchEntity):
+    """The playback channel (CH 16, PC) with a fade in either direction.
+
+    Its state is the channel's own on/off, so it can never disagree with the desk:
+    if someone switches PC at the console, this follows.
+    """
+
+    _attr_should_poll = False
+    _attr_has_entity_name = False
+    _attr_name = "Music"
+    _attr_icon = "mdi:music-note"
+
+    def __init__(self, runtime: YamahaTFRuntime, entry: ConfigEntry) -> None:
+        self._runtime = runtime
+        self._attr_unique_id = f"{entry.entry_id}_music"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)},
+            name=entry.title,
+            manufacturer=MANUFACTURER,
+            model=MODEL,
+        )
+        self._remove_listener = None
+
+    async def async_added_to_hass(self) -> None:
+        self._remove_listener = self._runtime.client.add_listener(self._handle_update)
+
+    async def async_will_remove_from_hass(self) -> None:
+        if self._remove_listener:
+            self._remove_listener()
+
+    @callback
+    def _handle_update(self) -> None:
+        self.async_write_ha_state()
+
+    @property
+    def available(self) -> bool:
+        return self._runtime.client.connected
+
+    @property
+    def is_on(self) -> bool | None:
+        value = self._runtime.client.get_cached(PARAM_IN_ON, PC_CHANNEL, 0)
+        return None if value is None else bool(value)
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        fade = self._runtime.music
+        last = self._runtime.snapshots.last_volume if self._runtime.snapshots else None
+        return {
+            "channel": PC_CHANNEL + 1,
+            "last_volume_db": round(last / 100.0, 2) if last is not None else None,
+            "fading": fade.fading if fade else None,
+        }
+
+    async def async_turn_on(self, **kwargs) -> None:
+        if self._runtime.music is None:
+            return
+        await self._runtime.music.async_fade("in")
+
+    async def async_turn_off(self, **kwargs) -> None:
+        if self._runtime.music is None:
+            return
+        await self._runtime.music.async_fade("out")
 
 
 class YamahaTFChannelSwitch(SwitchEntity):
