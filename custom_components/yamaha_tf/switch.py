@@ -1,0 +1,127 @@
+"""Switch entities: channel on/off, or the send to the selected bus."""
+
+from __future__ import annotations
+
+import logging
+
+from homeassistant.components.switch import SwitchEntity
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+
+from .const import (
+    DOMAIN,
+    IN_CHANNELS,
+    MANUFACTURER,
+    MODEL,
+    PARAM_IN_NAME,
+    PARAM_ST_NAME,
+    ST_IN_CHANNELS,
+    resolve_params,
+)
+from . import YamahaTFRuntime
+
+_LOGGER = logging.getLogger(__name__)
+
+
+async def async_setup_entry(
+    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+) -> None:
+    runtime: YamahaTFRuntime = hass.data[DOMAIN][entry.entry_id]
+    entities: list[YamahaTFChannelSwitch] = []
+    for index in range(IN_CHANNELS):
+        entities.append(YamahaTFChannelSwitch(runtime, entry, index, stereo=False))
+    for index in range(ST_IN_CHANNELS):
+        entities.append(YamahaTFChannelSwitch(runtime, entry, index, stereo=True))
+    async_add_entities(entities)
+
+
+class YamahaTFChannelSwitch(SwitchEntity):
+    """One channel's on/off state for the currently selected target."""
+
+    _attr_should_poll = False
+    _attr_has_entity_name = False
+    _attr_icon = "mdi:microphone"
+
+    def __init__(self, runtime: YamahaTFRuntime, entry: ConfigEntry, index: int, *, stereo: bool) -> None:
+        self._runtime = runtime
+        self._index = index
+        self._stereo = stereo
+        prefix = "st" if stereo else "ch"
+        self._attr_unique_id = f"{entry.entry_id}_{prefix}{index + 1}_switch"
+        self._attr_name = self._display_name
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)},
+            name=entry.title,
+            manufacturer=MANUFACTURER,
+            model=MODEL,
+        )
+        self._remove_listener = None
+        self._remove_target_listener = None
+
+    @property
+    def _side(self) -> str:
+        """L/R suffix for stereo channels; blank for mono inputs."""
+        if not self._stereo:
+            return ""
+        return " L" if self._index % 2 == 0 else " R"
+
+    @property
+    def _display_name(self) -> str:
+        name_param = PARAM_ST_NAME if self._stereo else PARAM_IN_NAME
+        label = self._runtime.client.get_name(name_param, self._index)
+        prefix = "ST" if self._stereo else "Ch"
+        if label:
+            # Stereo pairs share a label on the desk (StIn 1, StIn 1), which would
+            # collide in entity ids, so distinguish the two halves.
+            return f"{prefix} {self._index + 1} {label}{self._side}"
+        return f"{prefix} {self._index + 1}{self._side}"
+
+    async def async_added_to_hass(self) -> None:
+        self._remove_listener = self._runtime.client.add_listener(self._handle_update)
+        self._runtime.target_listeners.append(self._handle_target)
+
+    async def async_will_remove_from_hass(self) -> None:
+        if self._remove_listener:
+            self._remove_listener()
+        if self._handle_target in self._runtime.target_listeners:
+            self._runtime.target_listeners.remove(self._handle_target)
+
+    @callback
+    def _handle_update(self) -> None:
+        self.async_write_ha_state()
+
+    @callback
+    def _handle_target(self) -> None:
+        self._attr_name = self._display_name
+        self.async_write_ha_state()
+
+    @property
+    def available(self) -> bool:
+        return self._runtime.client.connected
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {"mix_target": self._runtime.mix_target, "channel": self._index + 1}
+
+    def _param(self) -> tuple[str, int]:
+        return resolve_params(self._runtime.mix_target, stereo=self._stereo, level=False)
+
+    @property
+    def is_on(self) -> bool | None:
+        param, y = self._param()
+        value = self._runtime.client.get_cached(param, self._index, y)
+        if value is None:
+            return None
+        return bool(value)
+
+    async def async_turn_on(self, **kwargs) -> None:
+        await self._write(1)
+
+    async def async_turn_off(self, **kwargs) -> None:
+        await self._write(0)
+
+    async def _write(self, value: int) -> None:
+        param, y = self._param()
+        await self._runtime.client.async_set(param, self._index, y, value)

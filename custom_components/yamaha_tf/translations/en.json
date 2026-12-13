@@ -1,0 +1,20 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Yamaha TF console",
+        "description": "Connect to a Yamaha TF console over Yamaha RCP. The console must be reachable on the network with its NETWORK port configured.",
+        "data": {
+          "host": "Host",
+          "port": "Port"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach the console. Check the address and that the NETWORK port is set to DHCP or a LAN address."
+    },
+    "abort": {
+      "already_configured": "This console is already configured."
+    }
+  }
+}

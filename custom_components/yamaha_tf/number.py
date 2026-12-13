@@ -1,0 +1,136 @@
+"""Number entities: channel level, or the send level to the selected bus."""
+
+from __future__ import annotations
+
+import logging
+
+from homeassistant.components.number import NumberEntity, NumberMode
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+
+from .const import (
+    DOMAIN,
+    IN_CHANNELS,
+    LEVEL_MAX_DB,
+    LEVEL_MAX_RAW,
+    LEVEL_MIN_DB,
+    LEVEL_MIN_RAW,
+    LEVEL_STEP_DB,
+    MANUFACTURER,
+    MODEL,
+    PARAM_IN_NAME,
+    PARAM_ST_NAME,
+    ST_IN_CHANNELS,
+    resolve_params,
+)
+from . import YamahaTFRuntime
+
+_LOGGER = logging.getLogger(__name__)
+
+
+async def async_setup_entry(
+    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+) -> None:
+    runtime: YamahaTFRuntime = hass.data[DOMAIN][entry.entry_id]
+    entities: list[YamahaTFChannelLevel] = []
+    for index in range(IN_CHANNELS):
+        entities.append(YamahaTFChannelLevel(runtime, entry, index, stereo=False))
+    for index in range(ST_IN_CHANNELS):
+        entities.append(YamahaTFChannelLevel(runtime, entry, index, stereo=True))
+    async_add_entities(entities)
+
+
+class YamahaTFChannelLevel(NumberEntity):
+    """One channel's level for the currently selected target, in dB."""
+
+    _attr_should_poll = False
+    _attr_has_entity_name = False
+    _attr_native_min_value = LEVEL_MIN_DB
+    _attr_native_max_value = LEVEL_MAX_DB
+    _attr_native_step = LEVEL_STEP_DB
+    _attr_native_unit_of_measurement = "dB"
+    _attr_mode = NumberMode.SLIDER
+    _attr_icon = "mdi:tune-vertical"
+
+    def __init__(self, runtime: YamahaTFRuntime, entry: ConfigEntry, index: int, *, stereo: bool) -> None:
+        self._runtime = runtime
+        self._index = index
+        self._stereo = stereo
+        prefix = "st" if stereo else "ch"
+        self._attr_unique_id = f"{entry.entry_id}_{prefix}{index + 1}_level"
+        self._attr_name = self._display_name
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)},
+            name=entry.title,
+            manufacturer=MANUFACTURER,
+            model=MODEL,
+        )
+        self._remove_listener = None
+
+    @property
+    def _side(self) -> str:
+        """L/R suffix for stereo channels; blank for mono inputs."""
+        if not self._stereo:
+            return ""
+        return " L" if self._index % 2 == 0 else " R"
+
+    @property
+    def _display_name(self) -> str:
+        name_param = PARAM_ST_NAME if self._stereo else PARAM_IN_NAME
+        label = self._runtime.client.get_name(name_param, self._index)
+        prefix = "ST" if self._stereo else "Ch"
+        if label:
+            # Stereo pairs share a label on the desk (StIn 1, StIn 1), which would
+            # collide in entity ids, so distinguish the two halves.
+            return f"{prefix} {self._index + 1} {label}{self._side} level"
+        return f"{prefix} {self._index + 1}{self._side} level"
+
+    async def async_added_to_hass(self) -> None:
+        self._remove_listener = self._runtime.client.add_listener(self._handle_update)
+        self._runtime.target_listeners.append(self._handle_target)
+
+    async def async_will_remove_from_hass(self) -> None:
+        if self._remove_listener:
+            self._remove_listener()
+        if self._handle_target in self._runtime.target_listeners:
+            self._runtime.target_listeners.remove(self._handle_target)
+
+    @callback
+    def _handle_update(self) -> None:
+        self.async_write_ha_state()
+
+    @callback
+    def _handle_target(self) -> None:
+        self._attr_name = self._display_name
+        self.async_write_ha_state()
+
+    @property
+    def available(self) -> bool:
+        return self._runtime.client.connected
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {"mix_target": self._runtime.mix_target, "channel": self._index + 1}
+
+    def _param(self) -> tuple[str, int]:
+        return resolve_params(self._runtime.mix_target, stereo=self._stereo, level=True)
+
+    @property
+    def native_value(self) -> float | None:
+        param, y = self._param()
+        raw = self._runtime.client.get_cached(param, self._index, y)
+        if raw is None:
+            return None
+        # -32768 is -inf; the slider floor stands in for silence.
+        if raw <= LEVEL_MIN_RAW:
+            return LEVEL_MIN_DB
+        db = raw / 100.0
+        return max(LEVEL_MIN_DB, min(LEVEL_MAX_DB, round(db, 2)))
+
+    async def async_set_native_value(self, value: float) -> None:
+        param, y = self._param()
+        raw = LEVEL_MIN_RAW if value <= LEVEL_MIN_DB else int(round(value * 100))
+        raw = max(LEVEL_MIN_RAW, min(LEVEL_MAX_RAW, raw))
+        await self._runtime.client.async_set(param, self._index, y, raw)
