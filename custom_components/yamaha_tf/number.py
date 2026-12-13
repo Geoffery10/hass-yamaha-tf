@@ -68,6 +68,9 @@ class YamahaTFChannelLevel(NumberEntity):
             model=MODEL,
         )
         self._remove_listener = None
+        self._named = bool(
+            self._runtime.client.get_name(PARAM_ST_NAME if stereo else PARAM_IN_NAME, index)
+        )
 
     @property
     def _side(self) -> str:
@@ -99,6 +102,15 @@ class YamahaTFChannelLevel(NumberEntity):
 
     @callback
     def _handle_update(self) -> None:
+        # Channel labels arrive asynchronously, so an entity created before its
+        # label landed starts out as a bare "Ch 8". Pick the label up as soon as
+        # the console reports it.
+        if not self._named:
+            name = self._display_name
+            if name != self._attr_name:
+                self._attr_name = name
+            name_param = PARAM_ST_NAME if self._stereo else PARAM_IN_NAME
+            self._named = bool(self._runtime.client.get_name(name_param, self._index))
         self.async_write_ha_state()
 
     @callback

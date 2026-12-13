@@ -91,6 +91,9 @@ async def _prime(client: RcpClient, runtime: YamahaTFRuntime) -> None:
         await client.async_get(PARAM_ST_NAME, i, 0)
         await client.async_get(PARAM_ST_ON, i, 0)
         await client.async_get(PARAM_ST_LEVEL, i, 0)
+    # Give the replies a moment so entities are created already knowing the
+    # console's channel labels.
+    await asyncio.sleep(0.8)
     if runtime.mix_target is not None:
         for i in range(IN_CHANNELS):
             await client.async_get(PARAM_IN_TOMIX_ON, i, runtime.mix_target)
