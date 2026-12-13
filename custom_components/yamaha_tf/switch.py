@@ -19,6 +19,7 @@ from .const import (
     PARAM_FXR_COLOR,
     PARAM_FXR_ON,
     PARAM_IN_NAME,
+    PARAM_FXR_NAME,
     PARAM_MASTER_COLOR,
     PARAM_MASTER_NAME,
     PARAM_MASTER_ON,
@@ -35,14 +36,22 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     runtime: YamahaTFRuntime = hass.data[DOMAIN][entry.entry_id]
-    entities: list[YamahaTFChannelSwitch] = []
+    entities: list = []
+
+    def add(factory, label):
+        # One bad entity must not take the rest of the platform down with it.
+        try:
+            entities.append(factory())
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("skipping %s", label)
+
     for index in range(IN_CHANNELS):
-        entities.append(YamahaTFChannelSwitch(runtime, entry, index, stereo=False))
+        add(lambda i=index: YamahaTFChannelSwitch(runtime, entry, i, stereo=False), f"Ch {index + 1}")
     for index in range(ST_IN_CHANNELS):
-        entities.append(YamahaTFChannelSwitch(runtime, entry, index, stereo=True))
-    entities.append(YamahaTFMasterSwitch(runtime, entry))
+        add(lambda i=index: YamahaTFChannelSwitch(runtime, entry, i, stereo=True), f"ST {index + 1}")
+    add(lambda: YamahaTFMasterSwitch(runtime, entry), "Master")
     for fx in range(FX_RETURNS):
-        entities.append(YamahaTFFxSwitch(runtime, entry, fx))
+        add(lambda i=fx: YamahaTFFxSwitch(runtime, entry, i), f"FX {fx + 1}")
     async_add_entities(entities)
 
 

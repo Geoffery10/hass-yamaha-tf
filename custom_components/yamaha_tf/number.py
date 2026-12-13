@@ -25,6 +25,7 @@ from .const import (
     PARAM_FXR_COLOR,
     PARAM_FXR_LEVEL,
     PARAM_IN_NAME,
+    PARAM_FXR_NAME,
     PARAM_MASTER_COLOR,
     PARAM_MASTER_LEVEL,
     PARAM_ST_COLOR,
@@ -41,14 +42,23 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     runtime: YamahaTFRuntime = hass.data[DOMAIN][entry.entry_id]
-    entities: list[YamahaTFChannelLevel] = []
+    entities: list = []
+
+    def add(factory, label):
+        # A single misbehaving entity must not take the whole platform down with
+        # it: log it, skip it, keep the other 20 strips working.
+        try:
+            entities.append(factory())
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("skipping %s", label)
+
     for index in range(IN_CHANNELS):
-        entities.append(YamahaTFChannelLevel(runtime, entry, index, stereo=False))
+        add(lambda i=index: YamahaTFChannelLevel(runtime, entry, i, stereo=False), f"Ch {index + 1}")
     for index in range(ST_IN_CHANNELS):
-        entities.append(YamahaTFChannelLevel(runtime, entry, index, stereo=True))
-    entities.append(YamahaTFMasterLevel(runtime, entry))
+        add(lambda i=index: YamahaTFChannelLevel(runtime, entry, i, stereo=True), f"ST {index + 1}")
+    add(lambda: YamahaTFMasterLevel(runtime, entry), "Master")
     for fx in range(FX_RETURNS):
-        entities.append(YamahaTFFxLevel(runtime, entry, fx))
+        add(lambda i=fx: YamahaTFFxLevel(runtime, entry, i), f"FX {fx + 1}")
     async_add_entities(entities)
 
 
