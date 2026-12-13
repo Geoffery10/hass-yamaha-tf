@@ -22,6 +22,8 @@ from .const import (
     MODEL,
     PARAM_IN_COLOR,
     PARAM_IN_NAME,
+    PARAM_MASTER_COLOR,
+    PARAM_MASTER_LEVEL,
     PARAM_ST_COLOR,
     PARAM_ST_NAME,
     ST_IN_CHANNELS,
@@ -41,6 +43,7 @@ async def async_setup_entry(
         entities.append(YamahaTFChannelLevel(runtime, entry, index, stereo=False))
     for index in range(ST_IN_CHANNELS):
         entities.append(YamahaTFChannelLevel(runtime, entry, index, stereo=True))
+    entities.append(YamahaTFMasterLevel(runtime, entry))
     async_add_entities(entities)
 
 
@@ -154,3 +157,68 @@ class YamahaTFChannelLevel(NumberEntity):
         raw = LEVEL_MIN_RAW if value <= LEVEL_MIN_DB else int(round(value * 100))
         raw = max(LEVEL_MIN_RAW, min(LEVEL_MAX_RAW, raw))
         await self._runtime.client.async_set(param, self._index, y, raw)
+
+
+class YamahaTFMasterLevel(NumberEntity):
+    """The stereo master level.
+
+    Deliberately ignores the selected mix target: pressing a monitor bus chip must
+    not turn the master fader into a send.
+    """
+
+    _attr_should_poll = False
+    _attr_has_entity_name = False
+    _attr_native_min_value = LEVEL_MIN_DB
+    _attr_native_max_value = LEVEL_MAX_DB
+    _attr_native_step = LEVEL_STEP_DB
+    _attr_native_unit_of_measurement = "dB"
+    _attr_mode = NumberMode.SLIDER
+    _attr_icon = "mdi:surround-sound"
+    _attr_name = "Master level"
+
+    def __init__(self, runtime: YamahaTFRuntime, entry: ConfigEntry) -> None:
+        self._runtime = runtime
+        self._attr_unique_id = f"{entry.entry_id}_master_level"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)},
+            name=entry.title,
+            manufacturer=MANUFACTURER,
+            model=MODEL,
+        )
+        self._remove_listener = None
+
+    async def async_added_to_hass(self) -> None:
+        self._remove_listener = self._runtime.client.add_listener(self._handle_update)
+
+    async def async_will_remove_from_hass(self) -> None:
+        if self._remove_listener:
+            self._remove_listener()
+
+    @callback
+    def _handle_update(self) -> None:
+        self.async_write_ha_state()
+
+    @property
+    def available(self) -> bool:
+        return self._runtime.client.connected
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {
+            "master": True,
+            "channel_color": self._runtime.client.get_name(PARAM_MASTER_COLOR, 0),
+        }
+
+    @property
+    def native_value(self) -> float | None:
+        raw = self._runtime.client.get_cached(PARAM_MASTER_LEVEL, 0, 0)
+        if raw is None:
+            return None
+        if raw <= LEVEL_MIN_RAW:
+            return LEVEL_MIN_DB
+        return max(LEVEL_MIN_DB, min(LEVEL_MAX_DB, round(raw / 100.0, 2)))
+
+    async def async_set_native_value(self, value: float) -> None:
+        raw = LEVEL_MIN_RAW if value <= LEVEL_MIN_DB else int(round(value * 100))
+        raw = max(LEVEL_MIN_RAW, min(LEVEL_MAX_RAW, raw))
+        await self._runtime.client.async_set(PARAM_MASTER_LEVEL, 0, 0, raw)

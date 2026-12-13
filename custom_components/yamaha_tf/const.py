@@ -30,6 +30,12 @@ PARAM_ST_TOMIX_LEVEL = "MIXER:Current/StInCh/ToMix/Level"
 
 PARAM_MIX_NAME = "MIXER:Current/Mix/Label/Name"
 
+#: The stereo master. Independent of the selected mix target: master is master.
+PARAM_MASTER_ON = "MIXER:Current/St/Fader/On"
+PARAM_MASTER_LEVEL = "MIXER:Current/St/Fader/Level"
+PARAM_MASTER_NAME = "MIXER:Current/St/Label/Name"
+PARAM_MASTER_COLOR = "MIXER:Current/St/Label/Color"
+
 #: Raw fader integer range: -32768 is -inf, 1000 is +10.00 dB. Units are dB x 100.
 LEVEL_MIN_RAW = -32768
 LEVEL_MAX_RAW = 1000

@@ -20,6 +20,10 @@ from .const import (
     PARAM_IN_ON,
     PARAM_IN_TOMIX_LEVEL,
     PARAM_IN_TOMIX_ON,
+    PARAM_MASTER_COLOR,
+    PARAM_MASTER_LEVEL,
+    PARAM_MASTER_NAME,
+    PARAM_MASTER_ON,
     PARAM_ST_COLOR,
     PARAM_ST_LEVEL,
     PARAM_ST_NAME,
@@ -95,6 +99,10 @@ async def _prime(client: RcpClient, runtime: YamahaTFRuntime) -> None:
         await client.async_get(PARAM_ST_COLOR, i, 0)
         await client.async_get(PARAM_ST_ON, i, 0)
         await client.async_get(PARAM_ST_LEVEL, i, 0)
+    await client.async_get(PARAM_MASTER_NAME, 0, 0)
+    await client.async_get(PARAM_MASTER_COLOR, 0, 0)
+    await client.async_get(PARAM_MASTER_ON, 0, 0)
+    await client.async_get(PARAM_MASTER_LEVEL, 0, 0)
     # Give the replies a moment so entities are created already knowing the
     # console's channel labels.
     await asyncio.sleep(0.8)
