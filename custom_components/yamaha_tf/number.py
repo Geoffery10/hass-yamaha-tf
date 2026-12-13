@@ -21,6 +21,9 @@ from .const import (
     MANUFACTURER,
     MODEL,
     PARAM_IN_COLOR,
+    FX_RETURNS,
+    PARAM_FXR_COLOR,
+    PARAM_FXR_LEVEL,
     PARAM_IN_NAME,
     PARAM_MASTER_COLOR,
     PARAM_MASTER_LEVEL,
@@ -44,6 +47,8 @@ async def async_setup_entry(
     for index in range(ST_IN_CHANNELS):
         entities.append(YamahaTFChannelLevel(runtime, entry, index, stereo=True))
     entities.append(YamahaTFMasterLevel(runtime, entry))
+    for fx in range(FX_RETURNS):
+        entities.append(YamahaTFFxLevel(runtime, entry, fx))
     async_add_entities(entities)
 
 
@@ -222,3 +227,78 @@ class YamahaTFMasterLevel(NumberEntity):
         raw = LEVEL_MIN_RAW if value <= LEVEL_MIN_DB else int(round(value * 100))
         raw = max(LEVEL_MIN_RAW, min(LEVEL_MAX_RAW, raw))
         await self._runtime.client.async_set(PARAM_MASTER_LEVEL, 0, 0, raw)
+
+
+class YamahaTFFxLevel(NumberEntity):
+    """Level of an FX return.
+
+    An FX return is a stereo pair on the desk (Fx1L / Fx1R), so this one entity
+    drives both halves together and reports the left channel.
+    """
+
+    _attr_should_poll = False
+    _attr_has_entity_name = False
+    _attr_native_min_value = LEVEL_MIN_DB
+    _attr_native_max_value = LEVEL_MAX_DB
+    _attr_native_step = LEVEL_STEP_DB
+    _attr_native_unit_of_measurement = "dB"
+    _attr_mode = NumberMode.SLIDER
+    _attr_icon = "mdi:auto-fix"
+
+    def __init__(self, runtime: YamahaTFRuntime, entry: ConfigEntry, fx_index: int) -> None:
+        self._runtime = runtime
+        self._fx = fx_index
+        self._left = fx_index * 2
+        self._right = self._left + 1
+        self._attr_unique_id = f"{entry.entry_id}_fx{fx_index + 1}_level"
+        self._attr_name = f"FX {fx_index + 1} level"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)},
+            name=entry.title,
+            manufacturer=MANUFACTURER,
+            model=MODEL,
+        )
+        self._remove_listener = None
+
+    @property
+    def _pair(self) -> tuple[int, int]:
+        return self._left, self._right
+
+    async def async_added_to_hass(self) -> None:
+        self._remove_listener = self._runtime.client.add_listener(self._handle_update)
+
+    async def async_will_remove_from_hass(self) -> None:
+        if self._remove_listener:
+            self._remove_listener()
+
+    @callback
+    def _handle_update(self) -> None:
+        self.async_write_ha_state()
+
+    @property
+    def available(self) -> bool:
+        return self._runtime.client.connected
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {
+            "fx_return": self._fx + 1,
+            "stereo_pair": list(self._pair),
+            "channel_color": self._runtime.client.get_name(PARAM_FXR_COLOR, self._left),
+        }
+
+    @property
+    def native_value(self) -> float | None:
+        raw = self._runtime.client.get_cached(PARAM_FXR_LEVEL, self._left, 0)
+        if raw is None:
+            return None
+        if raw <= LEVEL_MIN_RAW:
+            return LEVEL_MIN_DB
+        return max(LEVEL_MIN_DB, min(LEVEL_MAX_DB, round(raw / 100.0, 2)))
+
+    async def async_set_native_value(self, value: float) -> None:
+        raw = LEVEL_MIN_RAW if value <= LEVEL_MIN_DB else int(round(value * 100))
+        raw = max(LEVEL_MIN_RAW, min(LEVEL_MAX_RAW, raw))
+        left, right = self._pair
+        await self._runtime.client.async_set(PARAM_FXR_LEVEL, left, 0, raw)
+        await self._runtime.client.async_set(PARAM_FXR_LEVEL, right, 0, raw)

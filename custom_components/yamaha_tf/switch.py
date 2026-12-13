@@ -15,6 +15,9 @@ from .const import (
     IN_CHANNELS,
     MANUFACTURER,
     MODEL,
+    FX_RETURNS,
+    PARAM_FXR_COLOR,
+    PARAM_FXR_ON,
     PARAM_IN_NAME,
     PARAM_MASTER_COLOR,
     PARAM_MASTER_NAME,
@@ -38,6 +41,8 @@ async def async_setup_entry(
     for index in range(ST_IN_CHANNELS):
         entities.append(YamahaTFChannelSwitch(runtime, entry, index, stereo=True))
     entities.append(YamahaTFMasterSwitch(runtime, entry))
+    for fx in range(FX_RETURNS):
+        entities.append(YamahaTFFxSwitch(runtime, entry, fx))
     async_add_entities(entities)
 
 
@@ -196,3 +201,66 @@ class YamahaTFMasterSwitch(SwitchEntity):
 
     async def async_turn_off(self, **kwargs) -> None:
         await self._runtime.client.async_set(PARAM_MASTER_ON, 0, 0, 0)
+
+
+class YamahaTFFxSwitch(SwitchEntity):
+    """On/off for an FX return, applied to both halves of the stereo pair."""
+
+    _attr_should_poll = False
+    _attr_has_entity_name = False
+    _attr_icon = "mdi:auto-fix"
+
+    def __init__(self, runtime: YamahaTFRuntime, entry: ConfigEntry, fx_index: int) -> None:
+        self._runtime = runtime
+        self._fx = fx_index
+        self._left = fx_index * 2
+        self._right = self._left + 1
+        self._attr_unique_id = f"{entry.entry_id}_fx{fx_index + 1}_switch"
+        self._attr_name = f"FX {fx_index + 1}"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)},
+            name=entry.title,
+            manufacturer=MANUFACTURER,
+            model=MODEL,
+        )
+        self._remove_listener = None
+
+    async def async_added_to_hass(self) -> None:
+        self._remove_listener = self._runtime.client.add_listener(self._handle_update)
+
+    async def async_will_remove_from_hass(self) -> None:
+        if self._remove_listener:
+            self._remove_listener()
+
+    @callback
+    def _handle_update(self) -> None:
+        self.async_write_ha_state()
+
+    @property
+    def available(self) -> bool:
+        return self._runtime.client.connected
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {
+            "fx_return": self._fx + 1,
+            "stereo_pair": [self._left, self._right],
+            "channel_color": self._runtime.client.get_name(PARAM_FXR_COLOR, self._left),
+        }
+
+    @property
+    def is_on(self) -> bool | None:
+        value = self._runtime.client.get_cached(PARAM_FXR_ON, self._left, 0)
+        if value is None:
+            return None
+        return bool(value)
+
+    async def async_turn_on(self, **kwargs) -> None:
+        await self._write(1)
+
+    async def async_turn_off(self, **kwargs) -> None:
+        await self._write(0)
+
+    async def _write(self, value: int) -> None:
+        await self._runtime.client.async_set(PARAM_FXR_ON, self._left, 0, value)
+        await self._runtime.client.async_set(PARAM_FXR_ON, self._right, 0, value)

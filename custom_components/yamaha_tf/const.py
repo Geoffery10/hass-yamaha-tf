@@ -30,6 +30,14 @@ PARAM_ST_TOMIX_LEVEL = "MIXER:Current/StInCh/ToMix/Level"
 
 PARAM_MIX_NAME = "MIXER:Current/Mix/Label/Name"
 
+#: FX returns. Two stereo effects, four channels: Fx1L, Fx1R, Fx2L, Fx2R.
+PARAM_FXR_ON = "MIXER:Current/FxRtnCh/Fader/On"
+PARAM_FXR_LEVEL = "MIXER:Current/FxRtnCh/Fader/Level"
+PARAM_FXR_NAME = "MIXER:Current/FxRtnCh/Label/Name"
+PARAM_FXR_COLOR = "MIXER:Current/FxRtnCh/Label/Color"
+#: How many FX returns to expose.
+FX_RETURNS = 1
+
 #: The stereo master. Independent of the selected mix target: master is master.
 PARAM_MASTER_ON = "MIXER:Current/St/Fader/On"
 PARAM_MASTER_LEVEL = "MIXER:Current/St/Fader/Level"

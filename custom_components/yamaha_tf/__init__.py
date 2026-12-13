@@ -19,6 +19,11 @@ from .const import (
     PARAM_IN_NAME,
     PARAM_IN_ON,
     PARAM_IN_TOMIX_LEVEL,
+    FX_RETURNS,
+    PARAM_FXR_COLOR,
+    PARAM_FXR_LEVEL,
+    PARAM_FXR_NAME,
+    PARAM_FXR_ON,
     PARAM_IN_TOMIX_ON,
     PARAM_MASTER_COLOR,
     PARAM_MASTER_LEVEL,
@@ -103,6 +108,12 @@ async def _prime(client: RcpClient, runtime: YamahaTFRuntime) -> None:
     await client.async_get(PARAM_MASTER_COLOR, 0, 0)
     await client.async_get(PARAM_MASTER_ON, 0, 0)
     await client.async_get(PARAM_MASTER_LEVEL, 0, 0)
+    # FX returns are stereo pairs: L and R per effect.
+    for i in range(FX_RETURNS * 2):
+        await client.async_get(PARAM_FXR_NAME, i, 0)
+        await client.async_get(PARAM_FXR_COLOR, i, 0)
+        await client.async_get(PARAM_FXR_ON, i, 0)
+        await client.async_get(PARAM_FXR_LEVEL, i, 0)
     # Give the replies a moment so entities are created already knowing the
     # console's channel labels.
     await asyncio.sleep(0.8)
