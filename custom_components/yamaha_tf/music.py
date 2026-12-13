@@ -116,27 +116,26 @@ class MusicFade:
         """Step the level. Returns True if a hand took over and the fade stopped."""
         client = self.runtime.client
         delay = max(0.02, seconds / STEPS)
-        # Our own writes come back through the cache a step or two late, so a single
-        # "expected value" comparison false-triggers on that lag. Compare against a
-        # rolling window of recent targets instead: a stale read is always inside the
-        # window, while a hand on the fader jumps outside it.
-        recent: list[int] = [start]
+        # Every value this ramp writes is remembered. Our own writes come back through
+        # the cache up to several steps late, and any of those late reads is by
+        # definition a value we wrote, so checking membership catches a hand on the
+        # fader without false-tripping on the reply lag.
+        written: set[int] = {start}
 
         for step in range(1, STEPS + 1):
             target = int(round(start + (end - start) * (step / STEPS)))
 
             current = client.get_cached(PARAM_IN_LEVEL, PC_CHANNEL, 0)
-            if current is not None:
-                window = recent[-5:]
-                if direction == "out" and current > max(window) + HAND_TOLERANCE:
-                    _LOGGER.warning("Music fade yielded: level rose to %s", current)
-                    return True
-                if direction == "in" and current < min(window) - HAND_TOLERANCE:
-                    _LOGGER.warning("Music fade yielded: level dropped to %s", current)
-                    return True
+            if current is not None and current not in written:
+                # Something other than this ramp moved the fader. Hands win.
+                _LOGGER.warning(
+                    "Music fade yielded: level moved to %s, which this fade did not set",
+                    current,
+                )
+                return True
 
             await client.async_set(PARAM_IN_LEVEL, PC_CHANNEL, 0, target)
-            recent.append(target)
+            written.add(target)
             await asyncio.sleep(delay)
 
         return False
