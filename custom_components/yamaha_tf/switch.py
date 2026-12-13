@@ -216,7 +216,8 @@ class YamahaTFFxSwitch(SwitchEntity):
         self._left = fx_index * 2
         self._right = self._left + 1
         self._attr_unique_id = f"{entry.entry_id}_fx{fx_index + 1}_switch"
-        self._attr_name = f"FX {fx_index + 1}"
+        # Same as the level entity: use the desk's own name for the return.
+        self._attr_name = runtime.client.get_name(PARAM_FXR_NAME, self._left) or f"FX {fx_index + 1}"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
             name=entry.title,

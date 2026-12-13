@@ -251,7 +251,9 @@ class YamahaTFFxLevel(NumberEntity):
         self._left = fx_index * 2
         self._right = self._left + 1
         self._attr_unique_id = f"{entry.entry_id}_fx{fx_index + 1}_level"
-        self._attr_name = f"FX {fx_index + 1} level"
+        # Prefer the name the desk gives the return: FX 1 is "RevRtn" on a TF1,
+        # and "Reverb" means far more to a volunteer than "FX 1".
+        self._attr_name = f"{runtime.client.get_name(PARAM_FXR_NAME, self._left) or f'FX {fx_index + 1}'} level"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
             name=entry.title,
