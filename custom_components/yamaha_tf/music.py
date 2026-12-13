@@ -116,24 +116,27 @@ class MusicFade:
         """Step the level. Returns True if a hand took over and the fade stopped."""
         client = self.runtime.client
         delay = max(0.02, seconds / STEPS)
-        previous = start
+        # Our own writes come back through the cache a step or two late, so a single
+        # "expected value" comparison false-triggers on that lag. Compare against a
+        # rolling window of recent targets instead: a stale read is always inside the
+        # window, while a hand on the fader jumps outside it.
+        recent: list[int] = [start]
 
         for step in range(1, STEPS + 1):
             target = int(round(start + (end - start) * (step / STEPS)))
 
             current = client.get_cached(PARAM_IN_LEVEL, PC_CHANNEL, 0)
             if current is not None:
-                # Only a move against the travel direction counts as interference.
-                # Our own steps never move that way, so this cannot false-trigger.
-                if direction == "out" and current > previous + HAND_TOLERANCE:
+                window = recent[-5:]
+                if direction == "out" and current > max(window) + HAND_TOLERANCE:
                     _LOGGER.warning("Music fade yielded: level rose to %s", current)
                     return True
-                if direction == "in" and current < previous - HAND_TOLERANCE:
+                if direction == "in" and current < min(window) - HAND_TOLERANCE:
                     _LOGGER.warning("Music fade yielded: level dropped to %s", current)
                     return True
 
             await client.async_set(PARAM_IN_LEVEL, PC_CHANNEL, 0, target)
-            previous = target
+            recent.append(target)
             await asyncio.sleep(delay)
 
         return False
