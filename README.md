@@ -52,3 +52,15 @@ These are live writes against a desk people operate during a live event. Test ev
 someone at the console and confirm by ear, not by what the entity reports. Prefer building
 the controls behind a separate dashboard rather than on the main one, and never test for the
 first time during a service.
+
+## Live meters
+
+Subscribe via HA WebSocket `yamaha_tf/meters` with `entities` set to a list
+of TF number entity IDs. Events are partial maps from entity ID to arrays of
+raw level bytes. Inputs use PreHPF (stereo PreEQ), master and FX use PostOn
+in L/R order. Full readers also receive `<master entity ID>:aux` with AUX 1–20
+PostOn. Do not interpret the values as dB or clip flags. The first viewer starts
+each bank at a 100 ms interval, renews every 7 seconds before the console’s
+10-second timeout, and the last unsubscribe stops it. No meter
+samples go into entity state or Recorder. For a read-only console test run
+`python tools/input_meters.py HOST`.

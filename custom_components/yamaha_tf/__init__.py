@@ -213,6 +213,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await manager.async_initialize()
     runtime.snapshots = manager
     runtime.music = MusicFade(runtime, manager)
+    from .meters import register_meters
+
+    register_meters(hass)
     _register_services(hass)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
