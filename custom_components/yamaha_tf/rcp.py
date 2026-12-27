@@ -87,10 +87,40 @@ def parse_line(line: str) -> RcpMessage | None:
     )
 
 
+INPUT_METER = "MIXER:Current/InCh/PreHPF"
+
+
+METER_BANKS = {
+    INPUT_METER: 32,
+    "MIXER:Current/StInCh/PreEQ": 4,
+    "MIXER:Current/FxRtnCh/PostOn": 4,
+    "MIXER:Current/St/PostOn": 2,
+    "MIXER:Current/Mix/PostOn": 20,
+}
+
+
+def parse_meter(line: str) -> tuple[str, bytes] | None:
+    """Reject unknown banks, partial frames and non-byte tokens."""
+    parts = line.split()
+    if len(parts) < 5 or parts[:2] != ["NOTIFY", "mtr"] or parts[3] != "level":
+        return None
+    bank = parts[2]
+    if METER_BANKS.get(bank) != len(parts) - 4:
+        return None
+    if any(len(item) != 2 for item in parts[4:]):
+        return None
+    try:
+        return bank, bytes.fromhex("".join(parts[4:]))
+    except ValueError:
+        return None
+
+
 class RcpClient:
     """One persistent connection to one console, with a shared parameter cache."""
 
     def __init__(self, host: str, port: int, *, connect_timeout: float = 8.0) -> None:
+        self._renewal: asyncio.TimerHandle | None = None
+        self._meters: dict[str, set[Callable[[bytes], None]]] = {}
         self.host = host
         self.port = port
         self.connect_timeout = connect_timeout
@@ -126,6 +156,47 @@ class RcpClient:
             except Exception:  # noqa: BLE001 - a bad listener must not kill the loop
                 _LOGGER.exception("Yamaha TF listener failed")
 
+    def _meter_command(self, bank: str, start: bool) -> None:
+        # Called on the reader's event loop. Only first/last subscribers write.
+        if self._writer and self.connected and not self._writer.is_closing():
+            cmd = f"mtrstart {bank} 100" if start else f"mtrstop {bank}"
+            self._writer.write((cmd + "\n").encode())
+
+    def _schedule_renewal(self) -> None:
+        if self._renewal is not None:
+            self._renewal.cancel()
+            self._renewal = None
+        # TF V4.01 expires subscriptions after 10s even on a healthy socket.
+        if self.connected and any(self._meters.values()):
+            self._renewal = asyncio.get_running_loop().call_later(7, self._renew_meters)
+
+    def _renew_meters(self) -> None:
+        self._renewal = None
+        for bank, callbacks in self._meters.items():
+            if callbacks:
+                self._meter_command(bank, True)
+        self._schedule_renewal()
+
+    def subscribe_meter(self, bank: str, listener: Callable[[bytes], None]) -> Callable[[], None]:
+        if bank not in METER_BANKS:
+            raise ValueError("Unsupported meter bank")
+        callbacks = self._meters.setdefault(bank, set())
+        if not callbacks:
+            self._meter_command(bank, True)
+        callbacks.add(listener)
+        if self._renewal is None:
+            self._schedule_renewal()
+
+        def remove() -> None:
+            if listener in callbacks:
+                callbacks.remove(listener)
+                if not callbacks:
+                    self._meter_command(bank, False)
+                    if not any(self._meters.values()):
+                        self._schedule_renewal()
+
+        return remove
+
     async def async_start(self) -> None:
         if self._task is None or self._task.done():
             self._closing = False
@@ -144,6 +215,7 @@ class RcpClient:
 
     async def _drop(self) -> None:
         self._connected = False
+        self._schedule_renewal()
         if self._writer is not None:
             try:
                 self._writer.close()
@@ -171,6 +243,7 @@ class RcpClient:
             _LOGGER.info("Connected to Yamaha TF at %s:%s", self.host, self.port)
             self._notify_listeners()
             try:
+                self._renew_meters()
                 await self._read_loop()
             except asyncio.CancelledError:
                 raise
@@ -192,6 +265,17 @@ class RcpClient:
                 return
             line = raw.decode("utf-8", "replace").strip()
             if not line:
+                continue
+            if line.startswith("NOTIFY mtr "):
+                # Keep high-rate meter traffic away from normal entity listeners.
+                frame = parse_meter(line)
+                if frame is not None:
+                    bank, values = frame
+                    for listener in tuple(self._meters.get(bank, ())):
+                        try:
+                            listener(values)
+                        except Exception:
+                            _LOGGER.exception("Meter callback failed")
                 continue
             msg = parse_line(line)
             if msg is None:
